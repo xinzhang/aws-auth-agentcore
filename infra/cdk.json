@@ -1,0 +1,12 @@
+{
+  "app": "npx tsx bin/app.ts",
+  "watch": { "include": ["**"], "exclude": ["cdk.out", "node_modules", "test"] },
+  "context": {
+    "region": "ap-southeast-2",
+    "prefix": "agentcore_poc",
+    "webBaseUrl": "http://localhost:3000",
+    "artifact": "code",
+    "entraTokenVersion": "2",
+    "@aws-cdk/core:checkSecretUsage": true
+  }
+}

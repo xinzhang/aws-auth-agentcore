@@ -1,0 +1,12 @@
+[project]
+name = "agentcore-auth-poc"
+version = "0.1.0"
+description = "Personal AgentCore Runtime inbound OAuth PoC (uv + pnpm monorepo)"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/agent"]

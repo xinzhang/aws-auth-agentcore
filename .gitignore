@@ -1,0 +1,30 @@
+# Dependencies and virtualenvs
+node_modules/
+.venv/
+.pnpm-store/
+
+# Build / synth / cache
+.next/
+cdk.out/
+cdk.out-js/
+dist/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.tsbuildinfo
+.mypy_cache/
+.ruff_cache/
+
+# Secrets and local env (keep *.example)
+.env
+.env.*
+!.env.example
+
+# Generated artifacts
+*.zip
+cdk-outputs*.json
+tools/local-test/results/
+local-test/results/
+
+# OS
+.DS_Store

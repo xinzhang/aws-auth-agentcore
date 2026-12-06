@@ -1,0 +1,55 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.21/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.21",
+  "version": "1.0.0",
+  "id": "{{BOT_ID}}",
+  "developer": {
+    "name": "Personal demo",
+    "websiteUrl": "https://example.com",
+    "privacyUrl": "https://example.com/privacy",
+    "termsOfUseUrl": "https://example.com/terms"
+  },
+  "name": {
+    "short": "AgentCore Echo",
+    "full": "AgentCore Echo (personal demo)"
+  },
+  "description": {
+    "short": "Echoes your message through Amazon Bedrock AgentCore Runtime.",
+    "full": "Personal demo bot. Messages go to an AWS-hosted messaging endpoint, which calls a Python echo agent on Amazon Bedrock AgentCore Runtime. Phase 3 target is Microsoft Teams personal chat. The Copilot custom-engine-agent entry below is included so the same package can later be published to Microsoft 365 Copilot; that path is documented only and has not been tested."
+  },
+  "icons": {
+    "color": "color.png",
+    "outline": "outline.png"
+  },
+  "accentColor": "#0063B1",
+  "bots": [
+    {
+      "botId": "{{BOT_ID}}",
+      "scopes": [
+        "personal",
+        "copilot"
+      ],
+      "supportsFiles": false,
+      "isNotificationOnly": false
+    }
+  ],
+  "permissions": [
+    "identity",
+    "messageTeamMembers"
+  ],
+  "validDomains": [
+    "{{MESSAGING_HOSTNAME}}"
+  ],
+  "webApplicationInfo": {
+    "id": "{{BOT_ID}}",
+    "resource": "api://botid-{{BOT_ID}}"
+  },
+  "copilotAgents": {
+    "customEngineAgents": [
+      {
+        "type": "bot",
+        "id": "{{BOT_ID}}"
+      }
+    ]
+  }
+}

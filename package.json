@@ -1,0 +1,23 @@
+{
+  "name": "agentcore-auth-poc",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal AgentCore Runtime inbound OAuth PoC monorepo",
+  "packageManager": "pnpm@10.34.6",
+  "scripts": {
+    "test": "bash scripts/test-all.sh",
+    "build": "pnpm --filter agentcore-auth-poc-web build && pnpm --filter agentcore-teams-bot build",
+    "synth": "pnpm --filter agentcore-auth-poc-infra exec -- cdk synth --quiet -c entraTenantId=11111111-2222-3333-4444-555555555555 -c entraAppId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    "e2e": "node tools/local-test/e2e.mjs",
+    "typecheck": "pnpm --filter agentcore-auth-poc-web typecheck && pnpm --filter agentcore-teams-bot typecheck && pnpm --filter agentcore-teams-endpoint-infra exec -- tsc -p tsconfig.json --noEmit"
+  },
+  "engines": {
+    "node": ">=20",
+    "pnpm": ">=10"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

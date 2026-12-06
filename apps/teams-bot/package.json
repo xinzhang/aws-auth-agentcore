@@ -1,0 +1,29 @@
+{
+  "name": "agentcore-teams-bot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Microsoft 365 Agents SDK bot that fronts a Bedrock AgentCore Runtime echo agent. Phase 3 prototype; Copilot manifest fields are untested.",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx --test src/agentcore/parse-sse.test.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-agentcore": "^3.929.0",
+    "@microsoft/agents-hosting": "^1.10.2",
+    "@microsoft/agents-hosting-express": "^1.10.2",
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}
