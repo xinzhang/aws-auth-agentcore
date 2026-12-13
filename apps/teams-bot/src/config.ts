@@ -15,6 +15,8 @@ export interface AppConfig {
   oauthConnectionName: string
   oboScopes: string[]
   isProduction: boolean
+  /** DynamoDB table for bot state + dedup (Lambda). Empty = in-memory. */
+  stateTable: string
 }
 
 function required(name: string, fallback = ''): string {
@@ -41,5 +43,6 @@ export function loadConfig(): AppConfig {
     oauthConnectionName: process.env.OAUTH_CONNECTION_NAME ?? 'AgentCoreSSO',
     oboScopes: obo,
     isProduction: process.env.NODE_ENV === 'production',
+    stateTable: process.env.BOT_STATE_TABLE ?? '',
   }
 }

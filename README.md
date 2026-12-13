@@ -12,7 +12,7 @@
 | 文档 | 内容 |
 |---|---|
 | [docs/HOWTO.md](docs/HOWTO.md) | **从这里开始**：前置条件、部署、填 `.env.local`、建测试用户、测试、Entra tenant 和 app 注册的每一步、排错、清理 |
-| [docs/HOWTO-phase3.md](docs/HOWTO-phase3.md) | Phase 3：Teams bot 用 Teams SSO 拿用户 Entra token，调 Phase 2 的 AgentCore runtime（本机 + 隧道，或 ECS Fargate） |
+| [docs/HOWTO-phase3.md](docs/HOWTO-phase3.md) | Phase 3：Teams bot 用 Teams SSO 拿用户 Entra token，调 Phase 2 的 AgentCore runtime（3A 本机 + 隧道，3B ECS Fargate，3C Lambda + API Gateway） |
 | [docs/phase1-2-design.md](docs/phase1-2-design.md) | 架构图、认证时序图、设计取舍、安全加固、region 和 preview 情况、成本、出处 |
 | [docs/TEST-REPORT.md](docs/TEST-REPORT.md) | 本地实测结果（pytest、jest、vitest、cdk synth、next build、teams-bot tsc、E2E）以及没能验证的部分 |
 | [docs/phase3-4-teams-copilot-design.md](docs/phase3-4-teams-copilot-design.md) · [apps/teams-bot/](apps/teams-bot/) | Phase 3/4（Teams / Copilot）设计和原型 |
@@ -25,7 +25,7 @@ packages/agent/   Python 标准库 echo agent（main.py）+ pytest + 可选的 a
 apps/web/         Next.js 16 App Router + Auth.js v5（AUTH_PROVIDER=cognito|entra）+ vitest
 apps/teams-bot/   Phase 3/4 原型：M365 Agents SDK bot，以及 manifest/
 infra/            CDK：AgentCorePoc-Cognito（Phase 1）、AgentCorePoc-Entra（Phase 2）+ jest 断言测试
-infra-teams/      Phase 3 CDK 草图：ECS Fargate + ALB messaging endpoint（原型，不必跑通）
+infra-teams/      Phase 3 CDK：messaging endpoint，-c hosting=fargate（ECS Fargate + ALB）或 lambda（Lambda + API Gateway + DynamoDB）
 tools/local-test/ mock OIDC + mock AgentCore + 真 agent + 真 Next.js 的 E2E
 scripts/          test-all.sh（一键跑全部检查）；部署后用的：建 Cognito 用户、命令行取 token、curl 调 runtime
 docs/             HOWTO、设计文档、测试报告

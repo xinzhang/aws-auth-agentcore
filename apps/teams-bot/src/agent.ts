@@ -7,19 +7,22 @@ import {
 import { AgentCoreClient, normalizeSessionId } from './agentcore/client.js'
 import type { AppConfig } from './config.js'
 import { aadObjectIdFrom, SSO_HANDLER_ID, tokenForAgentCore, userDisplayFrom } from './identity/teams-sso.js'
+import { DynamoStorage, MemoryDeduper } from './state/dynamo-storage.js'
 
-const processedIds = new Map<string, number>()
-const DEDUP_TTL_MS = 15 * 60 * 1000
+interface Deduper {
+  claimActivity(activityId: string): Promise<boolean>
+}
 
-function alreadyHandled(activityId: string | undefined): boolean {
-  if (!activityId) return false
-  const now = Date.now()
-  for (const [id, ts] of processedIds) {
-    if (now - ts > DEDUP_TTL_MS) processedIds.delete(id)
+/**
+ * Lambda (BOT_STATE_TABLE set): DynamoDB, so SSO flow state and the duplicate
+ * check survive across instances. Local / Fargate: in-process memory.
+ */
+function createState(cfg: AppConfig): { storage: MemoryStorage | DynamoStorage; deduper: Deduper } {
+  if (cfg.stateTable) {
+    const storage = new DynamoStorage({ tableName: cfg.stateTable })
+    return { storage, deduper: storage }
   }
-  if (processedIds.has(activityId)) return true
-  processedIds.set(activityId, now)
-  return false
+  return { storage: new MemoryStorage(), deduper: new MemoryDeduper() }
 }
 
 /**
@@ -28,10 +31,11 @@ function alreadyHandled(activityId: string | undefined): boolean {
  */
 export class AgentCoreBot extends AgentApplication<TurnState> {
   private readonly core: AgentCoreClient
+  private readonly deduper: Deduper
 
-  constructor(private readonly cfg: AppConfig) {
+  constructor(private readonly cfg: AppConfig, state = createState(cfg)) {
     super({
-      storage: new MemoryStorage(),
+      storage: state.storage,
       authorization: {
         [SSO_HANDLER_ID]: {
           name: cfg.oauthConnectionName,
@@ -41,6 +45,7 @@ export class AgentCoreBot extends AgentApplication<TurnState> {
       },
     })
     this.core = new AgentCoreClient(cfg)
+    this.deduper = state.deduper
 
     this.onConversationUpdate('membersAdded', this.onMembersAdded)
     this.onMessage('/help', this.onHelp)
@@ -83,7 +88,8 @@ export class AgentCoreBot extends AgentApplication<TurnState> {
   onMessageActivity = async (context: TurnContext, _state: TurnState): Promise<void> => {
     const text = (context.activity.text ?? '').trim()
     if (!text || text.startsWith('/')) return
-    if (alreadyHandled(context.activity.id)) {
+    // Teams retries if the endpoint is slow; handle each activity id once.
+    if (context.activity.id && !(await this.deduper.claimActivity(context.activity.id))) {
       return
     }
 

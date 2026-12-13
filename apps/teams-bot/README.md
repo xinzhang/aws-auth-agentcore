@@ -95,6 +95,8 @@ Microsoft **要求 HTTPS**。没有 `certificateArn` 时，栈会合成一个仅
 
 DNS 里把 `domainName` CNAME 到输出的 `LoadBalancerDnsName`，再把输出的 `MessagingEndpoint`（`https://<domainName>/api/messages`）填回 Azure Bot。镜像和 Fargate task 都是 ARM64。逐步操作见 [`docs/HOWTO-phase3.md`](../../docs/HOWTO-phase3.md)。任务角色已授予 `bedrock-agentcore:InvokeAgentRuntime`。
 
+**另一种宿主（option 3C）：** `-c hosting=lambda` 部署 `AgentCoreTeamsLambda`（Lambda + API Gateway HTTP API + DynamoDB 存 bot 状态），自带 HTTPS 地址，不需要域名。见 [`docs/HOWTO-phase3.md`](../../docs/HOWTO-phase3.md) 第 10 节。
+
 ### 5. 打包并上传 Teams app
 
 编辑 `manifest/manifest.json`，替换 `{{BOT_ID}}` 和 `{{MESSAGING_HOSTNAME}}`（只要主机名，不要 `https://`）。

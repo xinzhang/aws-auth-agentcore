@@ -25,11 +25,14 @@
 
 **关键设计：Phase 2 的 runtime 一行都不改。** Azure Bot 的 OAuth connection 直接请求 `api://<appId>/access_as_user`，Token Service 换出来的 token 和 Phase 2 网页拿到的 token 是同一种（`aud=<appId>`，v2），所以 AgentCore 直接接受。
 
-### 分两步走
+### 三种跑法（同一份 bot 代码，同一个 Azure Bot、Teams app、AgentCore runtime）
 | 步骤 | bot 跑在哪 | 需要的东西 | 目的 |
 |---|---|---|---|
 | **3A（先做）** | 你的 Mac + 公网 HTTPS 隧道 | 不需要域名，不需要 Docker，bot 甚至不需要 AWS 凭证 | 把 Teams ↔ bot ↔ AgentCore 整条链路和 SSO 调通 |
-| **3B（可选）** | AWS ECS Fargate + ALB（`infra-teams`） | 一个你能控制 DNS 的域名 + ACM 证书 + Docker | 让 bot 常驻云上，关掉 Mac 也能用 |
+| **3B（可选）** | AWS ECS Fargate + ALB（`infra-teams`，第 9 节） | 一个你能控制 DNS 的域名 + ACM 证书 + Docker | 常驻云上；适合回复慢（>15 秒）、要长时间流式输出的 agent |
+| **3C（可选，推荐给本 PoC）** | AWS Lambda + API Gateway（`infra-teams`，第 10 节） | Docker（不需要域名、证书、VPC） | 常驻云上、空闲几乎不花钱；适合回复快的 agent（echo 1–3 秒） |
+
+换宿主时只改两处：Azure Bot 的 **Messaging endpoint**，以及 Teams app 包里的 `validDomains`（用新主机名重新跑 `build-teams-app.sh`，version +1）。
 
 > 代码里还有一个 `iam` 模式（bot 用 IAM 角色 SigV4 调 runtime）。它需要一个**IAM 鉴权的 runtime**，现在的 `infra` 里没有这种 stack（两个 runtime 都是 JWT）。本 HOWTO 直接走 `jwt` 模式。
 
@@ -51,6 +54,7 @@
 - Azure Bot F0：0。Azure 订阅本身不收费，只有用到的资源才收费。
 - 3A：AWS 只有 AgentCore 调用费，几乎为 0。
 - 3B：**NAT Gateway 约 US$35/月 + ALB 约 US$20/月 + Fargate 约 US$10/月**，不用时请 `cdk destroy`。
+- 3C：按请求计费。个人测试量下 Lambda、API Gateway、DynamoDB 基本都在免费额度内，ECR 里存镜像约 US$0.01/月。
 
 ---
 
@@ -346,7 +350,80 @@ pnpm exec cdk deploy AgentCoreTeamsEndpoint \
 
 ---
 
-## 10. 排错
+## 10. ⌨️ 3C（可选）：把 bot 部署到 AWS Lambda + API Gateway
+
+同一份 `apps/teams-bot` 代码，打成 ARM64 容器镜像（`Dockerfile.lambda`，里面带 [AWS Lambda Web Adapter](https://github.com/awslabs/aws-lambda-web-adapter)，Express 代码原样跑在 Lambda 上），前面挂 API Gateway HTTP API。
+
+### 10.1 和 3B 的区别
+| | 3B Fargate + ALB | 3C Lambda + API Gateway |
+|---|---|---|
+| HTTPS 地址 | 要自己的域名 + ACM 证书 + CNAME | **自带** `https://<id>.execute-api.ap-southeast-2.amazonaws.com` |
+| 空闲费用 | 约 US$65/月 | 约 0 |
+| VPC / NAT | 需要 | 不需要（jwt 模式只出站调 HTTPS） |
+| bot 状态（SSO 登录流程、消息去重） | 进程内存 | **DynamoDB 表**（Lambda 实例随时换，内存会丢） |
+| 回复时间上限 | 很长（先回"思考中"，再慢慢流式） | 一个 turn 要在 ~15 秒内完成（Teams 会重试），API Gateway 硬上限 30 秒 |
+| 冷启动 | 无 | 空闲后第一条消息约 1–2 秒 |
+
+> Teams 的 15 秒重试由代码里的去重（DynamoDB 条件写入）兜底，不会回两次；但慢 agent 的体验会差。echo agent 1–3 秒，完全没问题。
+
+### 10.2 准备
+1. Docker Desktop 在运行（要在本机构建 ARM64 镜像；Apple Silicon 原生构建）。
+2. bot secret 已经在 Secrets Manager（和 3B 共用，做过 9.3 就跳过）：
+   ```bash
+   aws secretsmanager create-secret --region ap-southeast-2 \
+     --name agentcore/teams-bot \
+     --secret-string '{"clientSecret":"<botSecret>"}'
+   ```
+   Lambda 冷启动时由 `src/secrets.ts` 读取，不会以明文出现在 Lambda 环境变量里。
+
+### 10.3 部署
+```bash
+cd infra-teams
+pnpm exec cdk deploy AgentCoreTeamsLambda \
+  -c hosting=lambda \
+  -c jwtRuntimeArn=<Entra runtime ARN> \
+  -c botAppId=<botAppId> \
+  -c botTenantId=<tenantId>
+```
+- `-c hosting=lambda` 是必须的；不加就是 3B 的 `AgentCoreTeamsEndpoint`。
+- 少了 `botAppId` / `botTenantId` / `jwtRuntimeArn` 会在 synth 时直接报错，不会部署半成品。
+- 可选：`-c oauthConnectionName=AgentCoreSSO`（默认就是它）、`-c botSecretName=agentcore/teams-bot`（默认）。
+
+会建：DynamoDB 表（按需计费，TTL 自动清理）、Lambda（ARM64，512 MB，28 秒超时，容器镜像）、API Gateway HTTP API（限流 20 rps / burst 40）、CloudWatch 日志组（保留 2 周）、IAM 角色（只给 DynamoDB 读写和读这个 secret；jwt 模式不需要 AgentCore 的 AWS 权限）。
+
+Outputs：
+
+| Output | 用在哪 |
+|---|---|
+| `MessagingEndpoint` | Azure Bot → Configuration → Messaging endpoint |
+| `MessagingHostname` | `build-teams-app.sh` 的第二个参数 |
+| `HealthUrl` | 部署后自测 |
+| `FunctionName` / `LogGroupName` | 看日志 |
+| `StateTableName` | DynamoDB 表名 |
+
+### 10.4 切过去
+1. 自测：
+   ```bash
+   curl https://<id>.execute-api.ap-southeast-2.amazonaws.com/api/health
+   # {"status":"ok","authMode":"jwt","region":"ap-southeast-2","state":"dynamodb"}
+   ```
+   `state` 必须是 `dynamodb`。第一次请求可能慢 1–2 秒（冷启动）。
+2. Azure Bot → **Messaging endpoint** 改成 Output `MessagingEndpoint` → **Apply**。
+3. 重新生成 app 包，version +1：
+   ```bash
+   ./scripts/build-teams-app.sh <botAppId> <MessagingHostname> 1.0.1
+   ```
+   Teams → **Manage your apps** → 这个 app → **Update** 上传。
+4. 回到第 8 步测试。现在可以停掉本机 `pnpm dev` 和隧道。
+
+### 10.5 看日志
+```bash
+aws logs tail <LogGroupName> --region ap-southeast-2 --follow
+```
+
+---
+
+## 11. 排错
 
 | 现象 | 可能原因 | 怎么查、怎么修 |
 |---|---|---|
@@ -367,10 +444,15 @@ pnpm exec cdk deploy AgentCoreTeamsEndpoint \
 | 3B：synth 报 `certificateArn requires --context domainName` | 没传 `domainName` | 加 `-c domainName=<证书上的主机名>` |
 | 3B：Azure Bot 报证书错误 / 连不上 | CNAME 还没生效，或者 endpoint 填了 ALB 的 DNS 名 | `dig bot.example.com` 确认 CNAME；endpoint 用 Output `MessagingEndpoint` |
 | 3B：task 拿不到 secret | Secrets Manager 里没有 `agentcore/teams-bot`，或者 region 不对 | 9.3 用 `ap-southeast-2` 建 |
+| 3C：`/api/health` 返回 502 / 500 | Lambda 启动失败，常见是读不到 secret（不存在、不是 JSON、没有 `clientSecret` 字段） | `aws logs tail <LogGroupName>` 看报错；secret 格式必须是 `{"clientSecret":"..."}` |
+| 3C：`/api/health` 里 `state` 是 `memory` | 部署的不是 Lambda stack | 用 `-c hosting=lambda` 部署 `AgentCoreTeamsLambda` |
+| 3C：偶尔回两次 / 登录卡片反复出现 | 状态没写进 DynamoDB（权限或表名不对） | 看日志里的 DynamoDB 报错；`BOT_STATE_TABLE` 应该等于 Output `StateTableName` |
+| 3C：`cdk deploy` 报 Docker 错误 | Docker Desktop 没开 | 打开 Docker 再部署 |
+| 3C：回复很慢或超时 | 冷启动，或者 agent 本身 >15 秒 | 第二条消息通常就快了；慢 agent 改用 3B |
 
 ---
 
-## 11. 清理
+## 12. 清理
 
 **3A：** `Ctrl+C` 停掉 bot 和 cloudflared。
 
@@ -381,6 +463,14 @@ pnpm exec cdk destroy AgentCoreTeamsEndpoint
 aws secretsmanager delete-secret --region ap-southeast-2 --secret-id agentcore/teams-bot --recovery-window-in-days 7
 ```
 ACM 证书不收费，可以留着；不要了就在 ACM 里删掉，并删 DNS 里的 CNAME。
+
+**3C：**
+```bash
+cd infra-teams
+pnpm exec cdk destroy AgentCoreTeamsLambda -c hosting=lambda \
+  -c jwtRuntimeArn=<Entra runtime ARN> -c botAppId=<botAppId> -c botTenantId=<tenantId>
+```
+DynamoDB 表和日志组会一起删掉。secret 如果 3B 也不用了，再按上面的命令删。
 
 **🖐 Microsoft 侧：**
 - Teams → **Manage your apps** → 卸载 AgentCore Echo；Teams admin center → **Manage apps** 里也可以把它删掉。
