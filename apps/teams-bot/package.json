@@ -9,7 +9,7 @@
     "start": "node dist/index.js",
     "dev": "node --env-file=.env --import tsx src/index.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test src/agentcore/parse-sse.test.ts src/state/dynamo-storage.test.ts"
+    "test": "tsx --test src/agentcore/parse-sse.test.ts src/state/dynamo-storage.test.ts src/index.test.ts"
   },
   "engines": {
     "node": ">=20"

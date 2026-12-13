@@ -463,6 +463,7 @@ aws logs tail <LogGroupName> --region ap-southeast-2 --follow
 | 3B：Azure Bot 报证书错误 / 连不上 | CNAME 还没生效，或者 endpoint 填了 ALB 的 DNS 名 | `dig bot.example.com` 确认 CNAME；endpoint 用 Output `MessagingEndpoint` |
 | 3B：task 起不来，`ResourceInitializationError` 拿不到 secret | SSM 里没有 `/agentcore/teams-bot/client-secret`，或者 region 不对 | 9.3 在 `ap-southeast-2` 建 |
 | 3C：`/api/health` 返回 502 / 500 | Lambda 启动失败，常见是读不到 SSM 参数（`ParameterNotFound`、region 不对） | `aws logs tail <LogGroupName>` 看报错；`./scripts/deploy-teams-lambda.sh --secret-only` 重新写入 |
+| 3C：Web Chat / Teams 没有回复，日志里是 msal `network_error`、`acquireTokenWithUserAssignedIdentity` | SDK 没拿到 `clientSecret`，退回去用 Azure Managed Identity（只在 Azure 上有）。原因：SDK 在 import 时就读环境变量，secret 必须在那之前从 SSM 取到 | 已在 `src/index.ts` 修复（先取 secret 再动态 import server）。若再出现，确认 `index.ts` 没有静态 import SDK（`pnpm test` 有回归测试），然后 `./scripts/deploy-teams-lambda.sh` |
 | 3C：`/api/health` 里 `state` 是 `memory` | 部署的不是 Lambda stack | 用 `-c hosting=lambda` 部署 `AgentCoreTeamsLambda` |
 | 3C：偶尔回两次 / 登录卡片反复出现 | 状态没写进 DynamoDB（权限或表名不对） | 看日志里的 DynamoDB 报错；`BOT_STATE_TABLE` 应该等于 Output `StateTableName` |
 | 3C：`cdk deploy` 报 Docker 错误 | Docker Desktop 没开 | 打开 Docker 再部署 |
