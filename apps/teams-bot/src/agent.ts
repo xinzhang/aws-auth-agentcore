@@ -7,7 +7,6 @@ import {
 import { AgentCoreClient, normalizeSessionId } from './agentcore/client.js'
 import type { AppConfig } from './config.js'
 import { aadObjectIdFrom, SSO_HANDLER_ID, tokenForAgentCore, userDisplayFrom } from './identity/teams-sso.js'
-import { TeamsStream } from './teams-stream.js'
 
 const processedIds = new Map<string, number>()
 const DEDUP_TTL_MS = 15 * 60 * 1000
@@ -92,15 +91,18 @@ export class AgentCoreBot extends AgentApplication<TurnState> {
     const conversationId = context.activity.conversation?.id ?? aad ?? 'session'
     const sessionId = normalizeSessionId(`teams-${conversationId}`)
 
-    const stream = new TeamsStream(context)
-    await stream.informative('Calling AgentCore…')
+    // SDK streaming: Teams gets one bubble that updates in place (chunks batched ~1/s);
+    // Web Chat / other channels get a single final message. One user message -> one reply.
+    const stream = context.streamingResponse
+    stream.queueInformativeUpdate('Calling AgentCore…')
 
     try {
       let bearer: string | undefined
       if (this.cfg.authMode === 'jwt') {
         bearer = await tokenForAgentCore(this.authorization, context, this.cfg)
         if (!bearer) {
-          await stream.end('Could not obtain an Entra token. Check the Azure Bot OAuth connection and retry.')
+          stream.queueTextChunk('Could not obtain an Entra token. Check the Azure Bot OAuth connection and retry.')
+          await stream.endStream()
           return
         }
       }
@@ -114,7 +116,7 @@ export class AgentCoreBot extends AgentApplication<TurnState> {
         },
         async (ev) => {
           if (ev.type === 'chunk' && 'text' in ev && typeof ev.text === 'string') {
-            await stream.append(ev.text)
+            stream.queueTextChunk(ev.text)
           }
         },
       )
@@ -124,10 +126,12 @@ export class AgentCoreBot extends AgentApplication<TurnState> {
         | undefined
       const who = identity?.user ?? userDisplayFrom(context)
       const suffix = `\n\n_user: ${who}${aad ? ` · oid ${aad}` : ''} · mode ${this.cfg.authMode}_`
-      await stream.end(suffix)
+      stream.queueTextChunk(suffix)
+      await stream.endStream()
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      await stream.end(`AgentCore call failed: ${message}`)
+      stream.queueTextChunk(`AgentCore call failed: ${message}`)
+      await stream.endStream()
     }
   }
 }

@@ -134,7 +134,7 @@ pnpm exec tsx src/index.ts
 - **IAM（默认）：** `@aws-sdk/client-bedrock-agentcore` 的 `InvokeAgentRuntime`。用户标识用 Teams activity 的 `aadObjectId`（可选 `runtimeUserId` 头；这条路径对 user id **不做** IdP 校验，只信任 bot 的 IAM 角色）。
 - **JWT：** 直接 HTTPS POST 到 `https://bedrock-agentcore.<region>.amazonaws.com/runtimes/<url-encoded-arn>/invocations`，带 `Authorization: Bearer <token>`。官方说明：OAuth 集成时不要用 AWS SDK 调 `InvokeAgentRuntime`。
 
-Teams 侧：超过约 15 秒未结束入站请求会被重试，所以 handler 按 `activity.id` 做了去重，并先发 informative update，再把 SSE chunk 写成 Teams streaming 气泡。Streaming helper 是薄封装；若你安装的 SDK 版本已有官方 writer，可以换掉 `src/teams-stream.ts`。
+Teams 侧：超过约 15 秒未结束入站请求会被重试，所以 handler 按 `activity.id` 做了去重，并先发 informative update，再把 SSE chunk 写成 Teams streaming 气泡。Streaming 用的是 Agents SDK 自带的 `context.streamingResponse`：Teams 里是一个原地更新的气泡（约 1 秒批量一次），Web Chat 等其他通道只收到一条最终消息。
 
 ---
 
