@@ -9,6 +9,6 @@ ESCAPED=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[
 SID=$(python3 -c 'import uuid;print(uuid.uuid4().hex+uuid.uuid4().hex)')
 URL="${AGENTCORE_ENDPOINT:-https://bedrock-agentcore.${REGION}.amazonaws.com}/runtimes/${ESCAPED}/invocations?qualifier=DEFAULT"
 AUTH=(); [ -n "${TOKEN:-}" ] && AUTH=(-H "Authorization: Bearer ${TOKEN}")
-curl -sS -N -i -X POST "$URL" "${AUTH[@]}" -H "Content-Type: application/json" \
+curl -sS -N -i -X POST "$URL" ${AUTH[@]+"${AUTH[@]}"} -H "Content-Type: application/json" \
   -H "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id: ${SID}" -d "{\"prompt\": \"${PROMPT}\"}"
 echo
