@@ -11,7 +11,7 @@ import { loadConfig } from './config.js'
 import { loadBotSecretFromAws } from './secrets.js'
 
 async function main(): Promise<void> {
-  // Lambda: pull the bot secret from Secrets Manager before the SDK reads env.
+  // Lambda: pull the bot secret from SSM Parameter Store before the SDK reads env.
   await loadBotSecretFromAws()
 
   const cfg = loadConfig()

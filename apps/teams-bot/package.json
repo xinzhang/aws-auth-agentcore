@@ -17,7 +17,7 @@
   "dependencies": {
     "@aws-sdk/client-bedrock-agentcore": "^3.929.0",
     "@aws-sdk/client-dynamodb": "^3.1189.0",
-    "@aws-sdk/client-secrets-manager": "^3.1189.0",
+    "@aws-sdk/client-ssm": "^3.1189.0",
     "@aws-sdk/lib-dynamodb": "^3.1189.0",
     "@microsoft/agents-hosting": "^1.10.2",
     "@microsoft/agents-hosting-express": "^1.10.2",

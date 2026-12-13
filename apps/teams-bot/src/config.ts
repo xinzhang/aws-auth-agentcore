@@ -1,6 +1,6 @@
 /**
  * Runtime configuration for the Teams messaging endpoint.
- * Secrets come from the environment or, in AWS, from Secrets Manager
+ * Secrets come from the environment or, in AWS, from SSM Parameter Store (SecureString)
  * injected as env vars by the ECS task definition.
  */
 export type AuthMode = 'iam' | 'jwt'

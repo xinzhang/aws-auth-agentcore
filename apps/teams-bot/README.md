@@ -69,11 +69,7 @@ Phase 3b（SSO）还需要：在该 app 上 Expose an API（Application ID URI �
 
 ### 4. 在个人 AWS 账号部署 messaging endpoint
 
-先建 Secrets Manager 密钥（region `ap-southeast-2`），名称默认 `agentcore/teams-bot`，内容：
-
-```json
-{ "clientSecret": "<Entra app client secret>" }
-```
+先把 bot secret 存进 SSM Parameter Store（SecureString，region `ap-southeast-2`），名称默认 `/agentcore/teams-bot/client-secret`，值就是 Entra secret 的 Value。最省事：`./scripts/deploy-teams-lambda.sh --secret-only`（从 `apps/teams-bot/.env` 读取）。
 
 本机（不要用 CI）：
 

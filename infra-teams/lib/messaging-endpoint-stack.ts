@@ -15,7 +15,8 @@
  *     --context botTenantId=... \
  *     --context domainName=bot.example.com
  *
- * The bot secret should already exist in Secrets Manager (see README).
+ * The bot secret must already exist in SSM Parameter Store (SecureString):
+ *   /agentcore/teams-bot/client-secret = <Entra secret Value>
  */
 import * as path from 'node:path'
 import * as cdk from 'aws-cdk-lib'
@@ -24,7 +25,7 @@ import * as ecs from 'aws-cdk-lib/aws-ecs'
 import * as ecsPatterns from 'aws-cdk-lib/aws-ecs-patterns'
 import * as ecrAssets from 'aws-cdk-lib/aws-ecr-assets'
 import * as iam from 'aws-cdk-lib/aws-iam'
-import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager'
+import * as ssm from 'aws-cdk-lib/aws-ssm'
 import * as certificatemanager from 'aws-cdk-lib/aws-certificatemanager'
 import { Construct } from 'constructs'
 
@@ -37,7 +38,7 @@ export class MessagingEndpointStack extends cdk.Stack {
     const jwtRuntimeArn = this.node.tryGetContext('jwtRuntimeArn') as string | undefined
     const botAppId = this.node.tryGetContext('botAppId') as string | undefined
     const botTenantId = this.node.tryGetContext('botTenantId') as string | undefined
-    const botSecretName = (this.node.tryGetContext('botSecretName') as string | undefined) ?? 'agentcore/teams-bot'
+    const botSecretParam = (this.node.tryGetContext('botSecretParam') as string | undefined) ?? '/agentcore/teams-bot/client-secret'
     const authMode = (this.node.tryGetContext('authMode') as string | undefined) ?? 'iam'
     const qualifier = (this.node.tryGetContext('qualifier') as string | undefined) ?? 'DEFAULT'
     // Hostname covered by the ACM certificate (e.g. bot.example.com). You point it at the ALB with a CNAME.
@@ -56,7 +57,10 @@ export class MessagingEndpointStack extends cdk.Stack {
 
     const cluster = new ecs.Cluster(this, 'Cluster', { vpc, containerInsightsV2: ecs.ContainerInsights.ENABLED })
 
-    const botSecret = secretsmanager.Secret.fromSecretNameV2(this, 'BotSecret', botSecretName)
+    // SecureString (created once with the CLI); ECS resolves it into the container env at task start.
+    const botSecret = ssm.StringParameter.fromSecureStringParameterAttributes(this, 'BotSecret', {
+      parameterName: botSecretParam,
+    })
 
     const taskRole = new iam.Role(this, 'TaskRole', {
       assumedBy: new iam.ServicePrincipal('ecs-tasks.amazonaws.com'),
@@ -129,8 +133,8 @@ export class MessagingEndpointStack extends cdk.Stack {
         containerPort: 3978,
         environment,
         secrets: {
-          clientSecret: ecs.Secret.fromSecretsManager(botSecret, 'clientSecret'),
-          MicrosoftAppPassword: ecs.Secret.fromSecretsManager(botSecret, 'clientSecret'),
+          clientSecret: ecs.Secret.fromSsmParameter(botSecret),
+          MicrosoftAppPassword: ecs.Secret.fromSsmParameter(botSecret),
         },
         taskRole,
         family: 'agentcore-teams-bot',
@@ -148,7 +152,6 @@ export class MessagingEndpointStack extends cdk.Stack {
       interval: cdk.Duration.seconds(30),
     })
 
-    botSecret.grantRead(service.taskDefinition.taskRole)
 
     new cdk.CfnOutput(this, 'LoadBalancerDnsName', {
       value: service.loadBalancer.loadBalancerDnsName,

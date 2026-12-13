@@ -317,13 +317,20 @@ Microsoft 要求 messaging endpoint 是有效证书的 HTTPS。
 1. 准备一个你能改 DNS 的域名，比如 `bot.example.com`（Route 53 买一个约 US$15/年也行）。
 2. AWS Console → **Certificate Manager（region 选 ap-southeast-2）→ Request → Public certificate**，域名填 `bot.example.com`，DNS 验证，按提示加 CNAME，等到 **Issued**。记下证书 ARN。
 
-### 9.3 把 bot secret 放进 Secrets Manager
+### 9.3 把 bot secret 放进 SSM Parameter Store（SecureString）
+最省事：用 `apps/teams-bot/.env` 里的 `clientSecret` 自动写入（不会打印 secret，也不会出现在命令行参数里）：
 ```bash
-aws secretsmanager create-secret --region ap-southeast-2 \
-  --name agentcore/teams-bot \
-  --secret-string '{"clientSecret":"<botSecret>"}'
+./scripts/deploy-teams-lambda.sh --secret-only
+# stored /agentcore/teams-bot/client-secret (SecureString) version 1
 ```
-（`<botSecret>` 会进 shell history，介意的话用 Console 建。）
+手动方式（secret 会进 shell history，介意的话用 Console：Systems Manager → Parameter Store → Create parameter，Type 选 SecureString）：
+```bash
+aws ssm put-parameter --region ap-southeast-2 \
+  --name /agentcore/teams-bot/client-secret --type SecureString \
+  --value '<botSecret>' --overwrite
+```
+- 值是 secret 本身（纯字符串，不是 JSON）。用默认的 AWS 托管 KMS key `aws/ssm` 加密。
+- CloudFormation 不能创建 SecureString，所以这一步要在 `cdk deploy` 之前手动做一次。3B 和 3C 共用这个参数。
 
 ### 9.4 部署
 需要 Docker Desktop 在运行。
@@ -337,7 +344,7 @@ pnpm exec cdk deploy AgentCoreTeamsEndpoint \
   -c domainName=bot.example.com \
   -c authMode=jwt
 ```
-会建：VPC（2 AZ，1 个 NAT Gateway）、ECS cluster、Fargate service（0.25 vCPU / 512 MB）、公网 ALB（443，80 跳转 443）、task role、CloudWatch 日志。task 通过 Secrets Manager 注入 `clientSecret` / `MicrosoftAppPassword`。
+会建：VPC（2 AZ，1 个 NAT Gateway）、ECS cluster、Fargate service（0.25 vCPU / 512 MB）、公网 ALB（443，80 跳转 443）、task role、CloudWatch 日志。task 启动时 ECS 从 SSM SecureString 注入 `clientSecret` / `MicrosoftAppPassword`。
 
 部署完：
 1. DNS 里加 CNAME：`bot.example.com` → Output `LoadBalancerDnsName` 的值。
@@ -368,28 +375,39 @@ pnpm exec cdk deploy AgentCoreTeamsEndpoint \
 
 ### 10.2 准备
 1. Docker Desktop 在运行（要在本机构建 ARM64 镜像；Apple Silicon 原生构建）。
-2. bot secret 已经在 Secrets Manager（和 3B 共用，做过 9.3 就跳过）：
-   ```bash
-   aws secretsmanager create-secret --region ap-southeast-2 \
-     --name agentcore/teams-bot \
-     --secret-string '{"clientSecret":"<botSecret>"}'
-   ```
-   Lambda 冷启动时由 `src/secrets.ts` 读取，不会以明文出现在 Lambda 环境变量里。
+2. AWS 凭证可用：`aws sts get-caller-identity`。
+3. `apps/teams-bot/.env` 已经按 5.1 填好（3A 跑通过就是现成的）。部署脚本从里面读 `clientId`、`clientSecret`、`tenantId`、`AGENTCORE_JWT_RUNTIME_ARN`。
 
-### 10.3 部署
+bot secret 存在 **SSM Parameter Store 的 SecureString** `/agentcore/teams-bot/client-secret`（9.3）。Lambda 冷启动时由 `src/secrets.ts` 读取，不会以明文出现在 Lambda 环境变量里。
+
+### 10.3 部署（一条命令，值全部来自 `.env`）
+```bash
+./scripts/deploy-teams-lambda.sh
+```
+脚本做三件事：
+1. 把 `.env` 的 `clientSecret` 写进 SSM SecureString（`--overwrite`，可以反复跑）。
+2. `cdk deploy AgentCoreTeamsLambda -c hosting=lambda`，`botAppId` / `botTenantId` / `jwtRuntimeArn` / `oauthConnectionName` 都从 `.env` 取。
+3. 打印下一步要用的 URL，并把 Outputs 存到 `cdk-outputs-teams-lambda.json`（已 gitignore）。
+
+`.env` 和 Lambda 上的对应关系：
+
+| `.env` | Lambda 上 |
+|---|---|
+| `clientId`、`tenantId`、`AGENTCORE_JWT_RUNTIME_ARN`、`OAUTH_CONNECTION_NAME` | Lambda 环境变量（stack 用 `-c` 设置） |
+| `clientSecret` | SSM SecureString，冷启动时读取；Lambda 环境变量里只有参数名 `BOT_SECRET_PARAM` |
+| `AWS_REGION`、`PORT`、`NODE_ENV` | Lambda / 镜像自己设置 |
+
+想手动跑 cdk 也可以：
 ```bash
 cd infra-teams
-pnpm exec cdk deploy AgentCoreTeamsLambda \
-  -c hosting=lambda \
-  -c jwtRuntimeArn=<Entra runtime ARN> \
-  -c botAppId=<botAppId> \
-  -c botTenantId=<tenantId>
+pnpm exec cdk deploy AgentCoreTeamsLambda -c hosting=lambda \
+  -c jwtRuntimeArn=<Entra runtime ARN> -c botAppId=<botAppId> -c botTenantId=<tenantId>
 ```
 - `-c hosting=lambda` 是必须的；不加就是 3B 的 `AgentCoreTeamsEndpoint`。
 - 少了 `botAppId` / `botTenantId` / `jwtRuntimeArn` 会在 synth 时直接报错，不会部署半成品。
-- 可选：`-c oauthConnectionName=AgentCoreSSO`（默认就是它）、`-c botSecretName=agentcore/teams-bot`（默认）。
+- 可选：`-c oauthConnectionName=AgentCoreSSO`（默认）、`-c botSecretParam=/agentcore/teams-bot/client-secret`（默认）。
 
-会建：DynamoDB 表（按需计费，TTL 自动清理）、Lambda（ARM64，512 MB，28 秒超时，容器镜像）、API Gateway HTTP API（限流 20 rps / burst 40）、CloudWatch 日志组（保留 2 周）、IAM 角色（只给 DynamoDB 读写和读这个 secret；jwt 模式不需要 AgentCore 的 AWS 权限）。
+会建：DynamoDB 表（按需计费，TTL 自动清理）、Lambda（ARM64，512 MB，28 秒超时，容器镜像）、API Gateway HTTP API（限流 20 rps / burst 40）、CloudWatch 日志组（保留 2 周）、IAM 角色（只给 DynamoDB 读写和读这一个 SSM 参数；jwt 模式不需要 AgentCore 的 AWS 权限）。
 
 Outputs：
 
@@ -443,8 +461,8 @@ aws logs tail <LogGroupName> --region ap-southeast-2 --follow
 | `AGENTCORE_JWT_RUNTIME_ARN is not set` | `.env` 没被读到 | 在 `apps/teams-bot` 里用 `pnpm dev` 启动 |
 | 3B：synth 报 `certificateArn requires --context domainName` | 没传 `domainName` | 加 `-c domainName=<证书上的主机名>` |
 | 3B：Azure Bot 报证书错误 / 连不上 | CNAME 还没生效，或者 endpoint 填了 ALB 的 DNS 名 | `dig bot.example.com` 确认 CNAME；endpoint 用 Output `MessagingEndpoint` |
-| 3B：task 拿不到 secret | Secrets Manager 里没有 `agentcore/teams-bot`，或者 region 不对 | 9.3 用 `ap-southeast-2` 建 |
-| 3C：`/api/health` 返回 502 / 500 | Lambda 启动失败，常见是读不到 secret（不存在、不是 JSON、没有 `clientSecret` 字段） | `aws logs tail <LogGroupName>` 看报错；secret 格式必须是 `{"clientSecret":"..."}` |
+| 3B：task 起不来，`ResourceInitializationError` 拿不到 secret | SSM 里没有 `/agentcore/teams-bot/client-secret`，或者 region 不对 | 9.3 在 `ap-southeast-2` 建 |
+| 3C：`/api/health` 返回 502 / 500 | Lambda 启动失败，常见是读不到 SSM 参数（`ParameterNotFound`、region 不对） | `aws logs tail <LogGroupName>` 看报错；`./scripts/deploy-teams-lambda.sh --secret-only` 重新写入 |
 | 3C：`/api/health` 里 `state` 是 `memory` | 部署的不是 Lambda stack | 用 `-c hosting=lambda` 部署 `AgentCoreTeamsLambda` |
 | 3C：偶尔回两次 / 登录卡片反复出现 | 状态没写进 DynamoDB（权限或表名不对） | 看日志里的 DynamoDB 报错；`BOT_STATE_TABLE` 应该等于 Output `StateTableName` |
 | 3C：`cdk deploy` 报 Docker 错误 | Docker Desktop 没开 | 打开 Docker 再部署 |
@@ -460,7 +478,7 @@ aws logs tail <LogGroupName> --region ap-southeast-2 --follow
 ```bash
 cd infra-teams
 pnpm exec cdk destroy AgentCoreTeamsEndpoint
-aws secretsmanager delete-secret --region ap-southeast-2 --secret-id agentcore/teams-bot --recovery-window-in-days 7
+aws ssm delete-parameter --region ap-southeast-2 --name /agentcore/teams-bot/client-secret
 ```
 ACM 证书不收费，可以留着；不要了就在 ACM 里删掉，并删 DNS 里的 CNAME。
 
@@ -470,7 +488,7 @@ cd infra-teams
 pnpm exec cdk destroy AgentCoreTeamsLambda -c hosting=lambda \
   -c jwtRuntimeArn=<Entra runtime ARN> -c botAppId=<botAppId> -c botTenantId=<tenantId>
 ```
-DynamoDB 表和日志组会一起删掉。secret 如果 3B 也不用了，再按上面的命令删。
+DynamoDB 表和日志组会一起删掉。SSM 参数如果 3B 也不用了，再按上面的 `delete-parameter` 删。
 
 **🖐 Microsoft 侧：**
 - Teams → **Manage your apps** → 卸载 AgentCore Echo；Teams admin center → **Manage apps** 里也可以把它删掉。
@@ -490,7 +508,7 @@ Phase 2 的 runtime 和 `agentcore-poc-web` 不受影响，按 HOWTO.md 第 5 �
 | `agentcore-poc-web` App ID `<appId>` | Phase 2 的 app | OAuth connection Scopes（`api://<id>/access_as_user`）、Phase 2 runtime 的 `allowedAudience` |
 | `<botAppId>` | 3.1 的 `agentcore-poc-teams-bot` | Azure Bot App ID、bot `.env` 的 `clientId`、manifest `id`/`botId`/`webApplicationInfo` |
 | `api://botid-<botAppId>` | 3.3 Expose an API | OAuth connection Token Exchange URL、manifest `webApplicationInfo.resource` |
-| `<botSecret>` | 3.2 secret Value | OAuth connection、bot `.env`、Secrets Manager（3B） |
+| `<botSecret>` | 3.2 secret Value | OAuth connection、bot `.env`、SSM SecureString `/agentcore/teams-bot/client-secret`（3B/3C） |
 | Entra runtime ARN | `cdk-outputs-entra.json` | bot `.env` 的 `AGENTCORE_JWT_RUNTIME_ARN`、3B 的 `-c jwtRuntimeArn` |
 | `AgentCoreSSO` | 4.4 你起的名字 | bot `.env` 的 `OAUTH_CONNECTION_NAME` |
 

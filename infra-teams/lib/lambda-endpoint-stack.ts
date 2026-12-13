@@ -16,8 +16,8 @@
  *   pnpm exec cdk deploy AgentCoreTeamsLambda -c hosting=lambda \
  *     -c jwtRuntimeArn=<Entra runtime ARN> -c botAppId=<botAppId> -c botTenantId=<tenantId>
  *
- * The bot secret must already exist in Secrets Manager:
- *   agentcore/teams-bot = {"clientSecret":"<Entra secret Value>"}
+ * The bot secret must already exist in SSM Parameter Store (SecureString):
+ *   /agentcore/teams-bot/client-secret = <Entra secret Value>
  */
 import * as path from 'node:path'
 import * as cdk from 'aws-cdk-lib'
@@ -28,7 +28,7 @@ import * as ecrAssets from 'aws-cdk-lib/aws-ecr-assets'
 import * as iam from 'aws-cdk-lib/aws-iam'
 import * as lambda from 'aws-cdk-lib/aws-lambda'
 import * as logs from 'aws-cdk-lib/aws-logs'
-import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager'
+import * as ssm from 'aws-cdk-lib/aws-ssm'
 import { Construct } from 'constructs'
 
 const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
@@ -42,7 +42,7 @@ export class LambdaEndpointStack extends cdk.Stack {
     const jwtRuntimeArn = ctx('jwtRuntimeArn')
     const botAppId = ctx('botAppId')
     const botTenantId = ctx('botTenantId')
-    const botSecretName = ctx('botSecretName') ?? 'agentcore/teams-bot'
+    const botSecretParam = ctx('botSecretParam') ?? '/agentcore/teams-bot/client-secret'
     const authMode = ctx('authMode') ?? 'jwt'
     const qualifier = ctx('qualifier') ?? 'DEFAULT'
     const oauthConnectionName = ctx('oauthConnectionName') ?? 'AgentCoreSSO'
@@ -63,7 +63,11 @@ export class LambdaEndpointStack extends cdk.Stack {
       removalPolicy: cdk.RemovalPolicy.DESTROY, // PoC: cdk destroy really cleans up
     })
 
-    const botSecret = secretsmanager.Secret.fromSecretNameV2(this, 'BotSecret', botSecretName)
+    // SecureString parameters can't be created by CloudFormation; create it once with the CLI.
+    // Encrypted with the AWS managed key aws/ssm, whose key policy lets account principals decrypt via SSM.
+    const botSecret = ssm.StringParameter.fromSecureStringParameterAttributes(this, 'BotSecret', {
+      parameterName: botSecretParam,
+    })
 
     const logGroup = new logs.LogGroup(this, 'BotLogs', {
       retention: logs.RetentionDays.TWO_WEEKS,
@@ -96,7 +100,7 @@ export class LambdaEndpointStack extends cdk.Stack {
         MicrosoftAppTenantId: botTenantId,
         MicrosoftAppType: 'SingleTenant',
         // Fetched at cold start by src/secrets.ts (not stored as a plain env var).
-        BOT_SECRET_ID: botSecretName,
+        BOT_SECRET_PARAM: botSecretParam,
         BOT_STATE_TABLE: stateTable.tableName,
       },
     })
