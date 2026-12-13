@@ -87,12 +87,13 @@ pnpm exec cdk deploy AgentCoreTeamsEndpoint \
   --context jwtRuntimeArn=arn:aws:bedrock-agentcore:ap-southeast-2:<account>:runtime/<jwt-echo> \
   --context botAppId=<APPLICATION_ID> \
   --context botTenantId=<DIRECTORY_ID> \
-  --context authMode=iam
+  --context domainName=<hostname on the certificate> \
+  --context authMode=jwt
 ```
 
 Microsoft **要求 HTTPS**。没有 `certificateArn` 时，栈会合成一个仅 HTTP 的 ALB，并在 CDK 里给出警告，Azure Bot 不会接受这个地址。请在 ap-southeast-2 申请 ACM 证书（需要你能控制的域名）。
 
-把输出的 `MessagingEndpoint`（`https://.../api/messages`）填回 Azure Bot。任务角色已授予 `bedrock-agentcore:InvokeAgentRuntime`。
+DNS 里把 `domainName` CNAME 到输出的 `LoadBalancerDnsName`，再把输出的 `MessagingEndpoint`（`https://<domainName>/api/messages`）填回 Azure Bot。镜像和 Fargate task 都是 ARM64。逐步操作见 [`docs/HOWTO-phase3.md`](../../docs/HOWTO-phase3.md)。任务角色已授予 `bedrock-agentcore:InvokeAgentRuntime`。
 
 ### 5. 打包并上传 Teams app
 

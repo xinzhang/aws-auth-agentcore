@@ -3,6 +3,7 @@
 > 所有步骤都在你自己的 Mac 上手动执行：本机 AWS 凭证 + `cdk deploy`。没有 CI/CD，没有 GitHub Actions，也不用配 OIDC 去连 AWS。
 > 标记说明：**🖐 手动**是需要你在 console、portal 或网页里点的步骤；**⌨️ 命令**是在终端里运行的步骤。
 > 默认 region 是 `ap-southeast-2`（Sydney），AgentCore Runtime 已经支持这个 region。
+> Phase 3（Teams）见 [HOWTO-phase3.md](HOWTO-phase3.md)。
 
 ---
 
@@ -30,7 +31,7 @@ pnpm install
 
 ⌨️ 设置环境变量（每个新终端都要设一次）：
 ```bash
-export AWS_PROFILE=<你的 profile>      # 用默认 profile 的话可以不设
+export AWS_PROFILE=dev   # 用默认 profile 的话可以不设
 export AWS_REGION=ap-southeast-2
 export CDK_DEFAULT_REGION=ap-southeast-2
 ```

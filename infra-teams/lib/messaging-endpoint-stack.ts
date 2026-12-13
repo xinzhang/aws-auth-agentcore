@@ -12,7 +12,8 @@
  *     --context iamRuntimeArn=arn:aws:bedrock-agentcore:ap-southeast-2:... \
  *     --context jwtRuntimeArn=arn:aws:bedrock-agentcore:ap-southeast-2:... \
  *     --context botAppId=... \
- *     --context botTenantId=...
+ *     --context botTenantId=... \
+ *     --context domainName=bot.example.com
  *
  * The bot secret should already exist in Secrets Manager (see README).
  */
@@ -21,6 +22,7 @@ import * as cdk from 'aws-cdk-lib'
 import * as ec2 from 'aws-cdk-lib/aws-ec2'
 import * as ecs from 'aws-cdk-lib/aws-ecs'
 import * as ecsPatterns from 'aws-cdk-lib/aws-ecs-patterns'
+import * as ecrAssets from 'aws-cdk-lib/aws-ecr-assets'
 import * as iam from 'aws-cdk-lib/aws-iam'
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager'
 import * as certificatemanager from 'aws-cdk-lib/aws-certificatemanager'
@@ -38,13 +40,21 @@ export class MessagingEndpointStack extends cdk.Stack {
     const botSecretName = (this.node.tryGetContext('botSecretName') as string | undefined) ?? 'agentcore/teams-bot'
     const authMode = (this.node.tryGetContext('authMode') as string | undefined) ?? 'iam'
     const qualifier = (this.node.tryGetContext('qualifier') as string | undefined) ?? 'DEFAULT'
+    // Hostname covered by the ACM certificate (e.g. bot.example.com). You point it at the ALB with a CNAME.
+    const domainName = this.node.tryGetContext('domainName') as string | undefined
+    if (authMode !== 'iam' && authMode !== 'jwt') {
+      throw new Error(`authMode must be "iam" or "jwt", got "${authMode}"`)
+    }
+    if (certificateArn && !domainName) {
+      throw new Error('certificateArn requires --context domainName=<hostname on the certificate>; the ALB DNS name will not match your certificate')
+    }
 
     const vpc = new ec2.Vpc(this, 'Vpc', {
       maxAzs: 2,
       natGateways: 1,
     })
 
-    const cluster = new ecs.Cluster(this, 'Cluster', { vpc, containerInsights: true })
+    const cluster = new ecs.Cluster(this, 'Cluster', { vpc, containerInsightsV2: ecs.ContainerInsights.ENABLED })
 
     const botSecret = secretsmanager.Secret.fromSecretNameV2(this, 'BotSecret', botSecretName)
 
@@ -69,6 +79,8 @@ export class MessagingEndpointStack extends cdk.Stack {
 
     const image = ecs.ContainerImage.fromAsset(path.join(__dirname, '..', '..', 'apps', 'teams-bot'), {
       file: 'Dockerfile',
+      // Build for ARM64 explicitly (native on Apple Silicon, Graviton Fargate is cheaper) and run the task on ARM64 below.
+      platform: ecrAssets.Platform.LINUX_ARM64,
     })
 
     const environment: Record<string, string> = {
@@ -106,6 +118,8 @@ export class MessagingEndpointStack extends cdk.Stack {
       cpu: 256,
       memoryLimitMiB: 512,
       desiredCount: 1,
+      // Keep the single task up during deploys (start new, then stop old).
+      minHealthyPercent: 100,
       publicLoadBalancer: true,
       listenerPort: cert ? 443 : 80,
       certificate: cert,
@@ -121,6 +135,10 @@ export class MessagingEndpointStack extends cdk.Stack {
         taskRole,
         family: 'agentcore-teams-bot',
       },
+      runtimePlatform: {
+        cpuArchitecture: ecs.CpuArchitecture.ARM64,
+        operatingSystemFamily: ecs.OperatingSystemFamily.LINUX,
+      },
       circuitBreaker: { rollback: true },
     })
 
@@ -132,9 +150,18 @@ export class MessagingEndpointStack extends cdk.Stack {
 
     botSecret.grantRead(service.taskDefinition.taskRole)
 
+    new cdk.CfnOutput(this, 'LoadBalancerDnsName', {
+      value: service.loadBalancer.loadBalancerDnsName,
+      description: domainName ? `Create a DNS CNAME: ${domainName} -> this value` : 'ALB DNS name',
+    })
+    const httpsHost = cert && domainName ? domainName : undefined
     new cdk.CfnOutput(this, 'MessagingEndpoint', {
-      value: `http${cert ? 's' : ''}://${service.loadBalancer.loadBalancerDnsName}/api/messages`,
-      description: 'Paste this URL into the Azure Bot messaging endpoint (HTTPS is required).',
+      value: httpsHost
+        ? `https://${httpsHost}/api/messages`
+        : `http://${service.loadBalancer.loadBalancerDnsName}/api/messages`,
+      description: httpsHost
+        ? 'Paste this URL into the Azure Bot messaging endpoint (after the CNAME resolves).'
+        : 'HTTP only - Azure Bot will reject it. Deploy with certificateArn + domainName.',
     })
   }
 }

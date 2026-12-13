@@ -12,6 +12,7 @@
 | 文档 | 内容 |
 |---|---|
 | [docs/HOWTO.md](docs/HOWTO.md) | **从这里开始**：前置条件、部署、填 `.env.local`、建测试用户、测试、Entra tenant 和 app 注册的每一步、排错、清理 |
+| [docs/HOWTO-phase3.md](docs/HOWTO-phase3.md) | Phase 3：Teams bot 用 Teams SSO 拿用户 Entra token，调 Phase 2 的 AgentCore runtime（本机 + 隧道，或 ECS Fargate） |
 | [docs/phase1-2-design.md](docs/phase1-2-design.md) | 架构图、认证时序图、设计取舍、安全加固、region 和 preview 情况、成本、出处 |
 | [docs/TEST-REPORT.md](docs/TEST-REPORT.md) | 本地实测结果（pytest、jest、vitest、cdk synth、next build、teams-bot tsc、E2E）以及没能验证的部分 |
 | [docs/phase3-4-teams-copilot-design.md](docs/phase3-4-teams-copilot-design.md) · [apps/teams-bot/](apps/teams-bot/) | Phase 3/4（Teams / Copilot）设计和原型 |

@@ -1,6 +1,12 @@
 # Teams app manifest
 
-Replace `{{BOT_ID}}` with the Entra / Azure Bot Application (client) ID, and
+**Easiest:** from the repo root run
+`./scripts/build-teams-app.sh <botAppId> <messagingHostname> [version] [--copilot]`
+— it fills the placeholders, adds `token.botframework.com` to `validDomains`,
+drops the untested Copilot fields unless `--copilot`, and writes
+`apps/teams-bot/build/agentcore-echo-teams.zip`. See `docs/HOWTO-phase3.md`.
+
+Manual alternative: replace `{{BOT_ID}}` with the Entra / Azure Bot Application (client) ID, and
 `{{MESSAGING_HOSTNAME}}` with the hostname of the AWS messaging endpoint
 (for example `bot.example.com`, no scheme).
 
