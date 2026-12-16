@@ -1,0 +1,283 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Microsoft Graph SharePoint (trimmed)",
+    "version": "1.0.0",
+    "description": "Hand-written subset of Microsoft Graph for SharePoint sites and the default document library. Authentication is not declared here: AgentCore Gateway adds the Graph bearer token from an Identity OAuth2 credential provider. Binary download (GET .../content) is omitted because Gateway OpenAPI targets do not fully support binary media types; getDriveItem returns JSON metadata, and Graph includes a short-lived @microsoft.graph.downloadUrl on file items."
+  },
+  "servers": [
+    {
+      "url": "https://graph.microsoft.com/v1.0"
+    }
+  ],
+  "paths": {
+    "/sites": {
+      "get": {
+        "operationId": "listSites",
+        "summary": "List sites this app can access",
+        "description": "GET /sites?search=. With application permission Sites.Selected, Graph is expected to return only site collections this app was granted. Some tenants respond 403 to search; use getSite or getSiteByPath with a known site instead. Pass search=* to ask for every site the grant allows.",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": true,
+            "description": "Search text. Use * for the sites this application can access.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Site collection page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": { "type": "string", "description": "hostname,siteCollectionGuid,webGuid" },
+                          "name": { "type": "string" },
+                          "displayName": { "type": "string" },
+                          "webUrl": { "type": "string" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sites/{siteId}": {
+      "get": {
+        "operationId": "getSite",
+        "summary": "Get a site by its Graph site id",
+        "description": "GET /sites/{site-id}. siteId is the composite id hostname,siteCollectionGuid,webGuid from listSites or from an admin lookup.",
+        "parameters": [
+          {
+            "name": "siteId",
+            "in": "path",
+            "required": true,
+            "description": "Graph site id: hostname,siteCollectionGuid,webGuid",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "displayName": { "type": "string" },
+                    "webUrl": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sites/{hostname}:/sites/{siteName}": {
+      "get": {
+        "operationId": "getSiteByPath",
+        "summary": "Get a team or communication site by URL path",
+        "description": "GET /sites/{hostname}:/sites/{siteName}, for sites whose server-relative URL is /sites/{siteName}. The root site (/) does not match this path; use getSite with its composite id.",
+        "parameters": [
+          {
+            "name": "hostname",
+            "in": "path",
+            "required": true,
+            "description": "SharePoint hostname, for example <tenant>.sharepoint.com",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "siteName",
+            "in": "path",
+            "required": true,
+            "description": "Site name, the last segment of /sites/{siteName}",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "displayName": { "type": "string" },
+                    "webUrl": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sites/{siteId}/drive/root/children": {
+      "get": {
+        "operationId": "listDriveItems",
+        "summary": "List children of the default document library root",
+        "description": "GET /sites/{site-id}/drive/root/children. Returns the first page (Graph default page size). Item metadata only.",
+        "parameters": [
+          {
+            "name": "siteId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Drive items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": { "type": "string" },
+                          "name": { "type": "string" },
+                          "size": { "type": "integer" },
+                          "webUrl": { "type": "string" },
+                          "file": { "type": "object", "description": "Present when the item is a file" },
+                          "folder": { "type": "object", "description": "Present when the item is a folder" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sites/{siteId}/drive/items/{itemId}": {
+      "get": {
+        "operationId": "getDriveItem",
+        "summary": "Get file or folder metadata",
+        "description": "GET /sites/{site-id}/drive/items/{item-id}. JSON metadata. For a file, Graph also returns @microsoft.graph.downloadUrl (short-lived, preauthenticated). That property is intentionally not declared here: the @ and . characters are a poor fit for tool schemas, and the raw /content endpoint is binary, which this Gateway target does not model.",
+        "parameters": [
+          {
+            "name": "siteId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "description": "Drive item id from listDriveItems or searchDriveItems",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Drive item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "size": { "type": "integer" },
+                    "webUrl": { "type": "string" },
+                    "file": { "type": "object" },
+                    "folder": { "type": "object" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sites/{siteId}/drive/root/search(q='{q}')": {
+      "get": {
+        "operationId": "searchDriveItems",
+        "summary": "Search the default document library",
+        "description": "GET /sites/{site-id}/drive/root/search(q='{q}'). OData function syntax. If Gateway rejects this path when the target is created, remove this operation; listDriveItems still works. q is plain search text, not KQL.",
+        "parameters": [
+          {
+            "name": "siteId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "path",
+            "required": true,
+            "description": "Search text inserted into the OData search function",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search hits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": { "type": "string" },
+                          "name": { "type": "string" },
+                          "size": { "type": "integer" },
+                          "webUrl": { "type": "string" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
